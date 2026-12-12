@@ -1,0 +1,41 @@
+name: 社区插件发布
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '7,17,27,37,47,57 * * * *'
+permissions:
+  actions: write
+  contents: write
+concurrency:
+  group: community-publication
+  cancel-in-progress: false
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/main' && github.repository == 'cropflre/nowen-plugin-registry'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - id: queue
+        env:
+          PLUGIN_QUEUE_TOKEN: ${{ secrets.PLUGIN_QUEUE_TOKEN }}
+        run: node scripts/process-community.mjs poll
+      - uses: actions/checkout@v4
+        if: steps.queue.outputs.ready == 'true'
+        with:
+          repository: cropflre/nowen-note
+          ref: 1831f9dd24356459ac971ee246c6f810e8f4150e
+          path: .validator
+          persist-credentials: false
+      - if: steps.queue.outputs.ready == 'true'
+        run: npm ci --prefix .validator/backend --ignore-scripts --no-audit --no-fund
+      - if: steps.queue.outputs.ready == 'true'
+        env:
+          PLUGIN_QUEUE_TOKEN: ${{ secrets.PLUGIN_QUEUE_TOKEN }}
+          COMMUNITY_SIGNING_KEY: ${{ secrets.COMMUNITY_SIGNING_KEY }}
+          GH_TOKEN: ${{ github.token }}
+          NOWEN_PLUGIN_OPEN_MODE: '0'
+        run: node scripts/process-community.mjs

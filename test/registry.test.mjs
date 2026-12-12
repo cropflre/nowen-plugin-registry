@@ -54,3 +54,45 @@ test("Node publication is limited to signed nowenlab official metadata", () => {
   }
   assert.throws(() => validatePublicRuntime({ ...version, apiVersion: 1 }, coordinate, { publisher: "nowenlab", trustLevel: "official" }), /Public Beta/);
 });
+
+import {checkJob,confirmed,digest,makePublication,withdrawal} from '../scripts/community.mjs';
+
+test('社区代签绑定审核摘要、发布者、权限和版本，禁止覆盖及越权发布',()=>{
+  const {privateKey}=crypto.generateKeyPairSync('ed25519');
+  const secret=privateKey.export({type:'pkcs8',format:'pem'});
+  const registry={root:{validUntil:'2031-08-25T00:00:00Z'},publishers:[],extensions:[],advisories:[],release:{sequence:7}};
+  const job={id:crypto.randomUUID(),pluginId:'community.u0123456789abcdef.alice.demo',version:'1.0.0',runtime:'sandbox-js',permissions:[],status:'publishing',digest:digest('demo')};
+  const manifest={...job,id:job.pluginId,apiVersion:2,publisher:'community',engines:{nowen:'>=1.6.0'}};
+  const {extension,registration}=makePublication(job,manifest,registry,secret);
+  assert.equal(extension.trustLevel,'community');
+  assert.ok(crypto.verify(null,Buffer.from(job.digest,'hex'),registration.keys[0].publicKey,Buffer.from(extension.versions[0].signature,'base64')));
+  assert.throws(()=>checkJob({...job,pluginId:'nowenlab.demo'}));
+  assert.throws(()=>makePublication(job,{...manifest,permissions:['notes:read']},registry,secret));
+  assert.throws(()=>makePublication(job,{...manifest,publisher:'nowenlab'},registry,secret));
+  registry.extensions=[extension];
+  assert.throws(()=>makePublication(job,manifest,registry,secret));
+  const removing={...job,status:'removing'};
+  assert.throws(()=>withdrawal({...removing,digest:digest('other')},registry));
+  const advisory=withdrawal(removing,registry);
+  assert.equal(advisory.action,'disable');
+  assert.equal(advisory.affectedVersionRange,'<=1.0.0');
+  registry.extensions=[];
+  registry.advisories=[advisory];
+  assert.throws(()=>makePublication(job,manifest,registry,secret));
+});
+
+test('回执要求有效签名、最新目录及准确摘要，下架还须匹配签名公告',()=>{
+  const pair=crypto.generateKeyPairSync('ed25519');
+  const registry={root:{publicKey:pair.publicKey,keyId:'test'},release:{sequence:7}};
+  const job={id:crypto.randomUUID(),pluginId:'community.u0123456789abcdef.alice.demo',version:'1.0.0',status:'publishing',digest:digest('demo')};
+  const index={signerKeyId:'test',sequence:7,expiresAt:new Date(Date.now()+60000).toISOString(),extensions:[{id:job.pluginId,versions:[{version:job.version,sha256:job.digest}]}],advisories:[]};
+  const signed=signDocument(index,pair.privateKey);
+  assert.ok(confirmed(job,signed,registry));
+  assert.equal(confirmed(job,{...signed,sequence:9},registry),false);
+  assert.equal(confirmed({...job,digest:digest('other')},signed,registry),false);
+  assert.equal(confirmed(job,signDocument({...index,sequence:6},pair.privateKey),registry),false);
+  const removal={...job,status:'removing'};
+  assert.equal(confirmed(removal,signDocument({...index,extensions:[]},pair.privateKey),registry),false);
+  const notice=signDocument({id:'community-'+job.id,pluginId:job.pluginId,action:'disable',state:'active'},pair.privateKey);
+  assert.ok(confirmed(removal,signDocument({...index,extensions:[],advisories:[notice]},pair.privateKey),registry));
+});
