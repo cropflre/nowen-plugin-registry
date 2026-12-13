@@ -162,3 +162,15 @@ export function confirmed(job, index, registry) {
             verifySignedDocument(a, registry.root.publicKey),
         );
 }
+
+// 截图文件名完全由位置和白名单 MIME 生成，不能由作者提供路径。
+export function releaseScreens(job) {
+  if (!Array.isArray(job.imageDigests)) return null;
+  if (!Array.isArray(job.images) || job.images.length > 3 || job.images.length !== job.imageDigests.length)
+    throw new Error("审核截图数量不一致");
+  return job.images.map((type, index) => {
+    if (!["image/png", "image/jpeg", "image/webp"].includes(type) || !/^[0-9a-f]{64}$/.test(job.imageDigests[index]))
+      throw new Error("审核截图格式无效");
+    return { file: "screen-" + index + "." + type.slice(6), hash: job.imageDigests[index] };
+  });
+}

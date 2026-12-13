@@ -55,7 +55,7 @@ test("Node publication is limited to signed nowenlab official metadata", () => {
   assert.throws(() => validatePublicRuntime({ ...version, apiVersion: 1 }, coordinate, { publisher: "nowenlab", trustLevel: "official" }), /Public Beta/);
 });
 
-import {checkJob,confirmed,digest,makePublication,withdrawal} from '../scripts/community.mjs';
+import {checkJob,confirmed,digest,makePublication,withdrawal,releaseScreens} from '../scripts/community.mjs';
 
 test('社区代签绑定审核摘要、发布者、权限和版本，禁止覆盖及越权发布',()=>{
   const {privateKey}=crypto.generateKeyPairSync('ed25519');
@@ -95,4 +95,12 @@ test('回执要求有效签名、最新目录及准确摘要，下架还须匹�
   assert.equal(confirmed(removal,signDocument({...index,extensions:[]},pair.privateKey),registry),false);
   const notice=signDocument({id:'community-'+job.id,pluginId:job.pluginId,action:'disable',state:'active'},pair.privateKey);
   assert.ok(confirmed(removal,signDocument({...index,extensions:[],advisories:[notice]},pair.privateKey),registry));
+});
+
+test('截图按审批序号和格式生成固定文件名，缺少摘要的历史版本不能清理',()=>{
+  const job={images:['image/jpeg','image/webp'],imageDigests:[digest('a'),digest('b')]};
+  assert.deepEqual(releaseScreens(job).map(item=>item.file),['screen-0.jpeg','screen-1.webp']);
+  assert.equal(releaseScreens({images:[]}),null);
+  assert.throws(()=>releaseScreens({...job,imageDigests:[]}));
+  assert.throws(()=>releaseScreens({...job,images:['../bad','image/webp']}));
 });
